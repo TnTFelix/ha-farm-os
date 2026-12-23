@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HA-FARM OS — 3-Chip Redundancy Control Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <!-- Ambient spatial backdrop (visible in Dark Glass Spatial mode) -->
+  <div class="spatial-backdrop" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Auth Overlay (shown when not logged in) -->
+  <div id="auth-overlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-ring"></div>
+        <div>
+          <h1>HA-FARM OS</h1>
+          <p>3-Chip Hot Standby &amp; Kalman Telemetry</p>
+        </div>
+      </div>
+
+      <form id="login-form" class="auth-form">
+        <label>
+          <span>Email</span>
+          <input type="email" id="login-email" value="admin@hafarm.local" required autocomplete="username" />
+        </label>
+        <label>
+          <span>Mật khẩu</span>
+          <input type="password" id="login-password" value="Admin@123" required autocomplete="current-password" />
+        </label>
+        <div id="login-error" class="auth-error hidden"></div>
+        <button type="submit" class="btn-primary full-width" id="login-submit">Đăng nhập hệ thống</button>
+      </form>
+
+      <div class="demo-accounts">
+        <div class="demo-title">Tài khoản thử nghiệm RBAC (nhấn để điền nhanh)</div>
+        <div class="demo-pills">
+          <button type="button" class="demo-pill" data-email="admin@hafarm.local" data-pass="Admin@123">
+            <strong>ADMIN</strong><span>Toàn quyền</span>
+          </button>
+          <button type="button" class="demo-pill" data-email="operator@hafarm.local" data-pass="Operator@123">
+            <strong>OPERATOR</strong><span>Điều khiển &amp; Cal</span>
+          </button>
+          <button type="button" class="demo-pill" data-email="viewer@hafarm.local" data-pass="Viewer@123">
+            <strong>VIEWER</strong><span>Chỉ xem</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2-Phase Confirmation Modal -->
+  <div id="confirm-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-badge danger" id="modal-badge">XÁC NHẬN 2 PHA</div>
+        <h3 id="modal-title">Xác nhận gửi lệnh</h3>
+      </div>
+      <p id="modal-desc" class="modal-desc"></p>
+      <div class="modal-code" id="modal-payload"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="modal-cancel">Hủy bỏ</button>
+        <button type="button" class="btn-danger" id="modal-confirm">Ký HMAC-SHA256 &amp; Gửi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Main Application Shell -->
+  <div id="app-shell" class="app-shell">
+    <!-- LIGHT MODE TOP BAR (Spectra style) -->
+    <header class="light-topbar">
+      <div class="brand-pill">
+        <div class="brand-ring sm"></div>
+        <span class="brand-name">HA-FARM OS</span>
+      </div>
+
+      <nav class="top-nav-pills" id="top-nav-pills">
+        <button class="top-tab active" data-tab="overview">Overview</button>
+        <button class="top-tab" data-tab="calibration">Calibration</button>
+        <button class="top-tab" data-tab="dualzone">Dual-Zone</button>
+        <button class="top-tab" data-tab="hardware">Hardware</button>
+        <button class="top-tab" data-tab="audit">Audit Log</button>
+      </nav>
+
+      <div class="top-actions">
+        <div class="net-pill" id="top-net-pill" title="Wi-Fi TMH & MQTT LWT">
+          <span class="dot online"></span>
+          <span class="tabular" id="top-net-text">TMH • -54 dBm</span>
+        </div>
+        <button class="icon-circle" id="btn-sim-quick" title="Mô phỏng sự cố phần cứng">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        </button>
+        <div class="user-pill" id="top-user-pill">
+          <div class="avatar" id="top-avatar">NQ</div>
+          <div class="user-meta">
+            <div class="user-name" id="top-user-name">Nguyen Minh Quan</div>
+            <div class="user-role" id="top-user-role">ADMIN • esp32-01</div>
+          </div>
+          <button class="logout-mini" id="btn-logout-top" title="Đăng xuất">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- LIGHT MODE SLIM LEFT RAIL (Spectra style) -->
+    <aside class="light-rail">
+      <div class="rail-pill theme-switch-pill">
+        <button class="rail-btn" id="rail-theme-light" data-set-theme="light" title="Light Bento Mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>
+        </button>
+        <button class="rail-btn" id="rail-theme-dark" data-set-theme="dark" title="Dark Glass Spatial Mode">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+
+      <div class="rail-pill nav-rail-pill" id="light-rail-nav">
+        <button class="rail-btn active" data-tab="overview" title="Overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </button>
+        <button class="rail-btn" data-tab="calibration" title="Hiệu chuẩn EEPROM">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button class="rail-btn" data-tab="dualzone" title="Đối chiếu 2 vùng">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        </button>
+        <button class="rail-btn" data-tab="hardware" title="Phần cứng 3 chip & Mô phỏng">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+        </button>
+        <button class="rail-btn" data-tab="audit" title="Nhật ký Audit & CSV">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        </button>
+      </div>
+
+      <div class="rail-pill bottom-rail-pill">
+        <button class="rail-btn" id="btn-logout-rail" title="Đăng xuất">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- SPATIAL / BENTO WORKSPACE -->
+    <div class="workspace-frame">
+      <!-- MAIN PANEL (In Dark Mode = Left+Center Frosted Glass Window; In Light Mode = Fluid Bento Area) -->
+      <div class="main-glass-window">
+        <!-- DARK MODE LEFT SIDEBAR (Cove Spatial style) -->
+        <aside class="dark-sidebar">
+          <div class="dark-brand-box">
+            <div class="dark-avatar" id="side-avatar">HF</div>
+            <div class="dark-brand-text">
+              <div class="dark-brand-title">HA-FARM OS</div>
+              <div class="dark-brand-sub" id="side-device-sub">esp32-01 • TMH</div>
+            </div>
+          </div>
+
+          <nav class="dark-nav" id="dark-sidebar-nav">
+            <button class="dark-nav-item active" data-tab="overview">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span>Overview</span>
+            </button>
+            <button class="dark-nav-item" data-tab="calibration">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>
+              <span>Calibration</span>
+              <span class="nav-badge info">10</span>
+            </button>
+            <button class="dark-nav-item" data-tab="dualzone">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              <span>Dual-Zone</span>
+            </button>
+            <button class="dark-nav-item" data-tab="hardware">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg>
+              <span>3-Chip Nodes</span>
+              <span class="nav-badge danger hidden" id="side-alert-badge">!</span>
+            </button>
+            <button class="dark-nav-item" data-tab="audit">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span>Audit &amp; CSV</span>
+              <span class="nav-badge neutral" id="side-audit-count">4</span>
+            </button>
+          </nav>
+
+          <div class="dark-sidebar-footer">
+            <!-- Theme Toggle directly on Sidebar (Blueprint Sec 6) -->
+            <div class="sidebar-theme-toggle">
+              <button class="theme-seg" data-set-theme="dark" id="side-theme-dark">Dark Glass</button>
+              <button class="theme-seg" data-set-theme="light" id="side-theme-light">Light Bento</button>
+            </div>
+
+            <div class="sidebar-link-card">
+              <div class="link-row">
+                <span class="dot online" id="side-mqtt-dot"></span>
+                <span id="side-mqtt-label">MQTT Live • TMH</span>
+              </div>
+              <div class="link-sub tabular" id="side-rssi-text">RSSI -54 dBm • UART 38.4k</div>
+            </div>
+
+            <div class="sidebar-user-row">
+              <div class="sidebar-user-info">
+                <div class="su-name" id="side-user-name">Nguyen Minh Quan</div>
+                <div class="su-role" id="side-user-role">ADMIN</div>
+              </div>
+              <button class="btn-icon-sm" id="btn-logout-side" title="Đăng xuất">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- MAIN CONTENT BODY -->
+        <main class="main-content">
+          <!-- Greeting & Summary Header -->
+          <div class="content-header">
+            <div>
+              <h2 class="greeting-title" id="greeting-title">Good afternoon, Nguyen Minh Quan</h2>
+              <p class="greeting-sub" id="greeting-sub">
+                ESP32-S3 Master + 2× Arduino Mega 2560 • Kalman 1D &amp; Hot Standby • Wi-Fi <strong id="hdr-ssid">TMH</strong>
+              </p>
+            </div>
+            <div class="header-metrics">
+              <div class="hdr-stat">
+                <span class="hdr-label">System Health</span>
+                <span class="hdr-val tabular" id="hdr-health">98.5%</span>
+              </div>
+              <div class="hdr-stat">
+                <span class="hdr-label">Active Node</span>
+                <span class="hdr-val tabular" id="hdr-active">M1 PRI</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5 FSM STATE TILES (Blueprint Area 1 + Cove Spatial Pipeline Tiles) -->
+          <section class="fsm-strip" id="fsm-strip" aria-label="FSM States">
+            <div class="fsm-tile active" data-fsm="NORMAL">
+              <span class="fsm-badge tabular" id="fsm-badge-NORMAL">PRI</span>
+              <div class="fsm-icon ok">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              </div>
+              <div class="fsm-name">NORMAL</div>
+              <div class="fsm-sub">M1 Primary • Auto</div>
+            </div>
+
+            <div class="fsm-tile" data-fsm="FAILOVER">
+              <span class="fsm-badge tabular" id="fsm-badge-FAILOVER">BKP</span>
+              <div class="fsm-icon warn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </div>
+              <div class="fsm-name">FAILOVER</div>
+              <div class="fsm-sub">M2 Active Standby</div>
+            </div>
+
+            <div class="fsm-tile" data-fsm="RECOVERY">
+              <span class="fsm-badge tabular" id="fsm-badge-RECOVERY">10s</span>
+              <div class="fsm-icon info">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </div>
+              <div class="fsm-name">RECOVERY 10s</div>
+              <div class="fsm-sub" id="fsm-recovery-sub">Hold Stability</div>
+            </div>
+
+            <div class="fsm-tile" data-fsm="ESP_DOWN">
+              <span class="fsm-badge tabular" id="fsm-badge-ESP_DOWN">WDT</span>
+              <div class="fsm-icon purple">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              </div>
+              <div class="fsm-name">ESP_DOWN</div>
+              <div class="fsm-sub">Edge Failsafe</div>
+            </div>
+
+            <div class="fsm-tile" data-fsm="EMERGENCY">
+              <span class="fsm-badge tabular" id="fsm-badge-EMERGENCY">STOP</span>
+              <div class="fsm-icon danger">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+              </div>
+              <div class="fsm-name">EMERGENCY</div>
+              <div class="fsm-sub">Relays Cut Off</div>
+            </div>
+          </section>
+
+          <!-- ==================== TAB 1: OVERVIEW ==================== -->
+          <div class="tab-view active" id="view-overview">
+            <!-- BENTO TOP ROW (3 Columns in Light Mode, Responsive 2-Col + Right Floating Column in Dark Mode) -->
+            <div class="overview-grid">
+              <!-- CARD A: Master Control + 3 Hardware Nodes (Matches Spectra Total Balance + Wallets) -->
+              <section class="card control-card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">Master Redundancy Control</div>
+                    <div class="big-stat-row">
+                      <span class="big-stat tabular" id="ctrl-main-stat">M1 AUTO</span>
+                      <span class="delta-pill ok" id="ctrl-mode-pill">Lock: OFF</span>
+                    </div>
+                  </div>
+                  <span class="chip-pill tabular" id="ctrl-bbm-pill">BBM 100ms</span>
+                </div>
+
+                <!-- 3 Hardware Control Buttons (Blueprint Area 2) -->
+                <div class="control-btn-row">
+                  <button class="ctrl-btn primary" id="btn-set-m1" data-action="SET_M1">
+                    <span class="btn-label">M1 AUTO</span>
+                  </button>
+                  <button class="ctrl-btn secondary" id="btn-set-m2" data-action="SET_M2">
+                    <span class="btn-label">M2 LOCK</span>
+                  </button>
+                  <button class="ctrl-btn danger" id="btn-stop-resume" data-action="STOP">
+                    <span class="btn-label">STOP</span>
+                  </button>
+                </div>
+
+                <!-- 3 Mini Hardware Board Cards (ESP32-S3, Mega 1, Mega 2) -->
+                <div class="sub-section-title">Hardware Nodes <span>| 3 Chips • UART 38400</span></div>
+                <div class="nodes-mini-grid">
+                  <div class="node-mini" id="mini-esp">
+                    <div class="nm-top">
+                      <span class="nm-code">ESP32</span>
+                      <span class="nm-role">MASTER</span>
+                    </div>
+                    <div class="nm-val tabular" id="mini-esp-rssi">-54 dBm</div>
+                    <div class="nm-meta tabular">Wi-Fi TMH</div>
+                    <span class="status-tag ok" id="mini-esp-status">Online</span>
+                  </div>
+
+                  <div class="node-mini" id="mini-m1">
+                    <div class="nm-top">
+                      <span class="nm-code">Mega 1</span>
+                      <span class="nm-role tabular" id="mini-m1-role">PRI</span>
+                    </div>
+                    <div class="nm-val tabular" id="mini-m1-hp">97%</div>
+                    <div class="nm-meta tabular" id="mini-m1-meta">8ms • CRC 0</div>
+                    <span class="status-tag ok" id="mini-m1-status">Active</span>
+                  </div>
+
+                  <div class="node-mini" id="mini-m2">
+                    <div class="nm-top">
+                      <span class="nm-code">Mega 2</span>
+                      <span class="nm-role tabular" id="mini-m2-role">BKP</span>
+                    </div>
+                    <div class="nm-val tabular" id="mini-m2-hp">100%</div>
+                    <div class="nm-meta tabular" id="mini-m2-meta">7ms • CRC 0</div>
+                    <span class="status-tag info" id="mini-m2-status">Standby</span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- CARD B: 2×2 Kalman KPI Grid (Matches Spectra 2×2 Purple Hero + 3 Soft Cards) -->
+              <section class="card kpi-wrapper-card">
+                <div class="kpi-grid-2x2">
+                  <!-- KPI 1: Hero Purple Card (Soil Moisture TB + Pump) -->
+                  <div class="kpi-tile hero-purple">
+                    <div class="kpi-head">
+                      <span class="kpi-title">Độ ẩm đất TB</span>
+                      <span class="kpi-icon-badge">💧</span>
+                    </div>
+                    <div class="kpi-val tabular" id="kpi-soil">39%</div>
+                    <div class="kpi-foot">
+                      <span class="kpi-pill" id="kpi-pump-pill">Bơm: ON</span>
+                      <span class="kpi-hint">Mục tiêu 40–60%</span>
+                    </div>
+                  </div>
+
+                  <!-- KPI 2: pH (ATC + *) -->
+                  <div class="kpi-tile">
+                    <div class="kpi-head">
+                      <span class="kpi-title">Độ pH (ATC)</span>
+                      <span class="kpi-icon-badge soft-pink">⚗️</span>
+                    </div>
+                    <div class="kpi-val tabular" id="kpi-ph">6.82*</div>
+                    <div class="kpi-foot">
+                      <span class="kpi-pill ok" id="kpi-ph-cal">Đã hiệu chuẩn</span>
+                      <span class="kpi-hint">Nernst 25°C</span>
+                    </div>
+                  </div>
+
+                  <!-- KPI 3: Air Temp & Humidity (Mega DHT) -->
+                  <div class="kpi-tile">
+                    <div class="kpi-head">
+                      <span class="kpi-title">Nhiệt / Ẩm Mega</span>
+                      <span class="kpi-icon-badge soft-green">🌡️</span>
+                    </div>
+                    <div class="kpi-val tabular" id="kpi-air">28.5°C</div>
+                    <div class="kpi-foot">
+                      <span class="kpi-pill ok tabular" id="kpi-hum">71.0% RH</span>
+                      <span class="kpi-hint">DHT1/2 Kalman</span>
+                    </div>
+                  </div>
+
+                  <!-- KPI 4: Lux & 12V Power (+ Lamp) -->
+                  <div class="kpi-tile">
+                    <div class="kpi-head">
+                      <span class="kpi-title">Ánh sáng &amp; 12V</span>
+                      <span class="kpi-icon-badge soft-amber">☀️</span>
+                    </div>
+                    <div class="kpi-val tabular" id="kpi-lux">340 lx</div>
+                    <div class="kpi-foot">
+                      <span class="kpi-pill info tabular" id="kpi-volt">12.14V</span>
+                      <span class="kpi-pill" id="kpi-lamp-pill">Đèn: OFF</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- CARD C: Dual-Zone Chart (Spline in Dark Glass / Stacked Bar in Light Bento) -->
+              <section class="card chart-card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Đối chiếu 2 vùng (Mega vs ESP32)</div>
+                    <div class="card-sub">SHT3X / GY-30 so với DHT11 / BH1750</div>
+                  </div>
+                  <div class="seg-toggle" id="chart-range-toggle">
+                    <button class="seg-btn active" data-range="24h">24H</button>
+                    <button class="seg-btn" data-range="7d">7D</button>
+                  </div>
+                </div>
+                <div class="diff-pills-row">
+                  <span class="diff-chip tabular" id="diff-t-chip">ΔT +0.4°C</span>
+                  <span class="diff-chip tabular" id="diff-h-chip">ΔH +1.5%</span>
+                  <span class="diff-chip tabular" id="diff-lux-chip">ΔLux -15</span>
+                  <span class="diff-chip ok" id="diff-warn-chip">Đồng bộ tốt</span>
+                </div>
+                <div class="chart-canvas-wrap" id="dualzone-chart-container"></div>
+              </section>
+            </div>
+
+            <!-- BOTTOM ROW: Soil 3-Probe Balance Bar + Recent Audit Activities -->
+            <div class="overview-bottom-grid">
+              <!-- Soil 3-Probe Balance Bar (Matches Spectra Monthly Spending Limit + Cove Open Pipeline Bars) -->
+              <section class="card soil-balance-card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Cân bằng 3 đầu dò đất (A0 / A1 / A2)</div>
+                    <div class="card-sub">Phát hiện lệch cảm biến &gt; 20% (Outlier Filter)</div>
+                  </div>
+                  <span class="status-tag ok" id="soil-outlier-badge">Cân bằng</span>
+                </div>
+
+                <!-- Hatched Segmented Bar (Spectra style) -->
+                <div class="hatched-progress-track">
+                  <div class="hatched-seg seg-a0" id="bar-seg-0" style="width: 24%"></div>
+                  <div class="hatched-seg seg-a1" id="bar-seg-1" style="width: 26%"></div>
+                  <div class="hatched-seg seg-a2" id="bar-seg-2" style="width: 25%"></div>
+                </div>
+
+                <!-- Individual Probe Bars (Cove horizontal bars style) -->
+                <div class="probe-bars-list">
+                  <div class="probe-row">
+                    <span class="probe-name">Đầu dò A0</span>
+                    <div class="probe-track"><div class="probe-fill p0" id="probe-fill-0" style="width:38%"></div></div>
+                    <span class="probe-val tabular" id="probe-val-0">38%</span>
+                  </div>
+                  <div class="probe-row">
+                    <span class="probe-name">Đầu dò A1</span>
+                    <div class="probe-track"><div class="probe-fill p1" id="probe-fill-1" style="width:40%"></div></div>
+                    <span class="probe-val tabular" id="probe-val-1">40%</span>
+                  </div>
+                  <div class="probe-row">
+                    <span class="probe-name">Đầu dò A2</span>
+                    <div class="probe-track"><div class="probe-fill p2" id="probe-fill-2" style="width:39%"></div></div>
+                    <span class="probe-val tabular" id="probe-val-2">39%</span>
+                  </div>
+                </div>
+
+                <div class="soil-footer-row">
+                  <span class="tabular">Trung bình Kalman: <strong id="soil-avg-label">39%</strong></span>
+                  <button class="btn-link" data-tab-jump="calibration">Hiệu chuẩn BAL_SOIL →</button>
+                </div>
+              </section>
+
+              <!-- Recent Audit Activities Table (Matches Spectra Recent Activities + Cove Proposals Table) -->
+              <section class="card table-card">
+                <div class="card-head table-head-wrap">
+                  <div class="card-title">Nhật ký lệnh HMAC &amp; Sự kiện gần đây</div>
+                  <div class="table-toolbar">
+                    <div class="search-pill">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                      <input type="text" id="overview-audit-search" placeholder="Tìm mã lệnh, action..." />
+                    </div>
+                    <button class="btn-pill-ghost" id="btn-export-csv-mini">Xuất CSV</button>
+                    <button class="btn-pill-blue" data-tab-jump="calibration">+ Hiệu chuẩn</button>
+                  </div>
+                </div>
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Cmd ID</th>
+                        <th>Action</th>
+                        <th>Target</th>
+                        <th>ACK</th>
+                        <th>Latency</th>
+                        <th>Thời gian</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overview-audit-tbody"></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ==================== TAB 2: CALIBRATION (EEPROM) ==================== -->
+          <div class="tab-view" id="view-calibration">
+            <div class="cal-header-bar card">
+              <div>
+                <div class="card-title">Hiệu chuẩn EEPROM từ xa (HMAC-SHA256 Signed)</div>
+                <div class="card-sub">Lệnh được ký số qua <code>ha-farm/esp32-01/cmd</code> và chuyển tiếp qua UART 38400 + CRC-8 xuống bo Mega mục tiêu.</div>
+              </div>
+              <div class="target-selector">
+                <span class="ts-label">Bo mục tiêu (target):</span>
+                <div class="seg-toggle" id="cal-target-toggle">
+                  <button class="seg-btn active" data-target="1">Mega 1 (1)</button>
+                  <button class="seg-btn" data-target="2">Mega 2 (2)</button>
+                  <button class="seg-btn" data-target="3">Cả 2 (3)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="cal-grid">
+              <!-- Soil Calibration -->
+              <section class="card cal-card">
+                <div class="cal-card-head">
+                  <span class="cal-icon">🌱</span>
+                  <div>
+                    <h3>Cảm biến độ ẩm đất (3 đầu dò A0–A2)</h3>
+                    <p>Lưu điểm khô 0%, ướt 100% và tự động cân bằng offset EEPROM</p>
+                  </div>
+                </div>
+                <div class="cal-live-readout tabular" id="cal-soil-live">A0: 38% • A1: 40% • A2: 39% (TB: 39%)</div>
+                <div class="cal-btn-group">
+                  <button class="btn-cal" data-cal="SOIL_DRY"><strong>SOIL_DRY</strong><span>Lưu điểm khô 0%</span></button>
+                  <button class="btn-cal" data-cal="SOIL_WET"><strong>SOIL_WET</strong><span>Lưu điểm ướt 100%</span></button>
+                  <button class="btn-cal accent" data-cal="BAL_SOIL"><strong>BAL_SOIL</strong><span>Cân bằng 3 đầu dò</span></button>
+                </div>
+              </section>
+
+              <!-- pH Calibration -->
+              <section class="card cal-card">
+                <div class="cal-card-head">
+                  <span class="cal-icon">⚗️</span>
+                  <div>
+                    <h3>Đầu dò pH &amp; Độ dốc Nernst (ATC)</h3>
+                    <p>Hiệu chuẩn 2 điểm dung dịch đệm chuẩn pH 7.00 / 6.86 / 4.01 / 9.18</p>
+                  </div>
+                </div>
+                <div class="cal-live-readout tabular" id="cal-ph-live">Hiện tại: pH 6.82 • ATC Active</div>
+                <div class="cal-btn-group two-col">
+                  <button class="btn-cal" data-cal="CAL_PH7"><strong>CAL_PH7</strong><span>Đệm pH 7.00</span></button>
+                  <button class="btn-cal" data-cal="CAL_PH686"><strong>CAL_PH686</strong><span>Đệm pH 6.86</span></button>
+                  <button class="btn-cal" data-cal="CAL_PH4"><strong>CAL_PH4</strong><span>Dốc pH 4.01</span></button>
+                  <button class="btn-cal" data-cal="CAL_PH9"><strong>CAL_PH9</strong><span>Dốc pH 9.18</span></button>
+                </div>
+              </section>
+
+              <!-- DHT & Voltage Calibration -->
+              <section class="card cal-card">
+                <div class="cal-card-head">
+                  <span class="cal-icon">⚡</span>
+                  <div>
+                    <h3>Cân bằng DHT11 &amp; Chia áp 12V</h3>
+                    <p>Đồng bộ 2 cảm biến DHT11 và hiệu chuẩn hệ số điện áp nguồn</p>
+                  </div>
+                </div>
+                <div class="cal-live-readout tabular" id="cal-volt-live">Nguồn đo: 12.14V • DHT1/2: 28.4°C / 28.6°C</div>
+                <div class="volt-input-row">
+                  <label>Điện áp chuẩn đồng hồ VOM (V):</label>
+                  <div class="volt-controls">
+                    <input type="number" id="cal-volt-input" step="0.01" min="5" max="24" value="12.00" class="tabular" />
+                    <button class="btn-primary" id="btn-cal-volt">Gửi CAL_VOLT</button>
+                  </div>
+                </div>
+                <div class="cal-btn-group">
+                  <button class="btn-cal" data-cal="BAL_DHT"><strong>BAL_DHT</strong><span>Cân bằng offset 2 cảm biến DHT11</span></button>
+                </div>
+              </section>
+
+              <!-- Factory Reset EEPROM -->
+              <section class="card cal-card danger-card">
+                <div class="cal-card-head">
+                  <span class="cal-icon">🛡️</span>
+                  <div>
+                    <h3>Khôi phục EEPROM &amp; Bộ lọc Kalman</h3>
+                    <p>Xóa toàn bộ hệ số hiệu chuẩn tùy chỉnh về mặc định nhà sản xuất (Yêu cầu xác nhận 2 pha)</p>
+                  </div>
+                </div>
+                <div class="cal-btn-group">
+                  <button class="btn-danger full-width" data-cal="CAL_RESET" data-confirm="true">
+                    CAL_RESET — Khôi phục mặc định EEPROM
+                  </button>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ==================== TAB 3: DUAL-ZONE ==================== -->
+          <div class="tab-view" id="view-dualzone">
+            <div class="dualzone-grid">
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Vùng Mega 2560 (Kalman 1D)</div>
+                    <div class="card-sub">DHT11 ×2 + BH1750 + 3× Soil + pH + 12V</div>
+                  </div>
+                  <span class="status-tag ok tabular" id="dz-mega-active">Active: Mega 1</span>
+                </div>
+                <div class="dz-metrics">
+                  <div class="dz-item"><span>DHT1</span><strong class="tabular" id="dz-dht1">28.4°C / 71.2%</strong></div>
+                  <div class="dz-item"><span>DHT2</span><strong class="tabular" id="dz-dht2">28.6°C / 70.8%</strong></div>
+                  <div class="dz-item"><span>Ánh sáng BH1750</span><strong class="tabular" id="dz-mlux">340 lx</strong></div>
+                  <div class="dz-item"><span>Đất TB (Kalman)</span><strong class="tabular" id="dz-msoil">39%</strong></div>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Vùng ESP32-S3 Reference</div>
+                    <div class="card-sub">SHT3X (I2C) + GY-30 (BH1750 Ref)</div>
+                  </div>
+                  <span class="status-tag info">Core 1 Local</span>
+                </div>
+                <div class="dz-metrics">
+                  <div class="dz-item"><span>Nhiệt độ SHT3X</span><strong class="tabular" id="dz-espt">28.1°C</strong></div>
+                  <div class="dz-item"><span>Độ ẩm SHT3X</span><strong class="tabular" id="dz-esph">69.5%</strong></div>
+                  <div class="dz-item"><span>Ánh sáng GY-30</span><strong class="tabular" id="dz-esplux">355 lx</strong></div>
+                  <div class="dz-item"><span>Cảnh báo lệch</span><strong class="tabular" id="dz-warn">Bình thường</strong></div>
+                </div>
+              </section>
+            </div>
+
+            <section class="card" style="margin-top: 16px;">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Biểu đồ chuỗi thời gian Nhiệt độ &amp; Độ ẩm đất</div>
+                  <div class="card-sub">So sánh đường cong Mega Kalman và ESP32 Reference theo thời gian thực</div>
+                </div>
+                <div class="seg-toggle" id="dz-range-toggle">
+                  <button class="seg-btn active" data-range="24h">24H</button>
+                  <button class="seg-btn" data-range="7d">7D</button>
+                </div>
+              </div>
+              <div class="chart-canvas-wrap tall" id="dz-detail-chart"></div>
+            </section>
+          </div>
+
+          <!-- ==================== TAB 4: HARDWARE & SIMULATOR ==================== -->
+          <div class="tab-view" id="view-hardware">
+            <div class="hw-cards-grid">
+              <section class="card hw-node-card">
+                <div class="card-head">
+                  <div class="card-title">ESP32-S3 Master</div>
+                  <span class="status-tag ok">Core 0 + Core 1</span>
+                </div>
+                <div class="hw-specs tabular">
+                  <div><span>Device ID</span><strong>esp32-01</strong></div>
+                  <div><span>Wi-Fi SSID</span><strong>TMH</strong></div>
+                  <div><span>RSSI</span><strong id="hw-rssi">-54 dBm</strong></div>
+                  <div><span>MQTT Broker</span><strong>MQTTS :8883 (TLS 1.3)</strong></div>
+                  <div><span>UART Bus</span><strong>38400 baud + CRC-8</strong></div>
+                  <div><span>Anti-Replay</span><strong>NTP ±30s • Ring 16</strong></div>
+                </div>
+              </section>
+
+              <section class="card hw-node-card">
+                <div class="card-head">
+                  <div class="card-title">Arduino Mega 2560 #1</div>
+                  <span class="status-tag ok" id="hw-m1-badge">PRIMARY</span>
+                </div>
+                <div class="hw-specs tabular">
+                  <div><span>Health Score</span><strong id="hw-m1-hp">97%</strong></div>
+                  <div><span>UART RTT</span><strong id="hw-m1-rtt">8 ms</strong></div>
+                  <div><span>CRC Errors</span><strong id="hw-m1-crc">0</strong></div>
+                  <div><span>Frame Errors</span><strong id="hw-m1-err">0</strong></div>
+                  <div><span>Kalman 1D</span><strong>Active</strong></div>
+                  <div><span>Break-Before-Make</span><strong>100 ms</strong></div>
+                </div>
+              </section>
+
+              <section class="card hw-node-card">
+                <div class="card-head">
+                  <div class="card-title">Arduino Mega 2560 #2</div>
+                  <span class="status-tag info" id="hw-m2-badge">BACKUP</span>
+                </div>
+                <div class="hw-specs tabular">
+                  <div><span>Health Score</span><strong id="hw-m2-hp">100%</strong></div>
+                  <div><span>UART RTT</span><strong id="hw-m2-rtt">7 ms</strong></div>
+                  <div><span>CRC Errors</span><strong id="hw-m2-crc">0</strong></div>
+                  <div><span>Frame Errors</span><strong id="hw-m2-err">0</strong></div>
+                  <div><span>Hot Standby</span><strong>Synchronized</strong></div>
+                  <div><span>Split-Brain Guard</span><strong>Hardware Interlock</strong></div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Interactive Fault Injection Lab -->
+            <section class="card sim-lab-card" style="margin-top: 16px;">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Phòng giả lập sự cố phần cứng (Hardware Twin Fault Injection)</div>
+                  <div class="card-sub">Kiểm thử toàn bộ chuyển trạng thái FSM (FAILOVER → RECOVERY 10s → NORMAL, ESP_DOWN, Outlier đất &gt; 20%)</div>
+                </div>
+              </div>
+              <div class="sim-btn-grid">
+                <button class="btn-sim warn" data-sim="FAIL_M1">⚡ Ngắt Mega 1 (Test FAILOVER)</button>
+                <button class="btn-sim info" data-sim="RECOVER_M1">🔄 Khôi phục Mega 1 (Test RECOVERY 10s)</button>
+                <button class="btn-sim purple" data-sim="ESP_DOWN">🛡️ Giả lập ESP_DOWN</button>
+                <button class="btn-sim amber" data-sim="SOIL_OUTLIER">🌱 Bật/Tắt Outlier Đất &gt; 20%</button>
+                <button class="btn-sim ok" data-sim="RESET_SIM">✅ Đặt lại trạng thái chuẩn (NORMAL)</button>
+              </div>
+            </section>
+          </div>
+
+          <!-- ==================== TAB 5: AUDIT LOG ==================== -->
+          <div class="tab-view" id="view-audit">
+            <section class="card">
+              <div class="card-head table-head-wrap">
+                <div>
+                  <div class="card-title">Nhật ký Audit lệnh điều khiển &amp; Hiệu chuẩn</div>
+                  <div class="card-sub">Chống chối bỏ • Lưu đầy đủ User, IP, HMAC ACK, độ trễ ms</div>
+                </div>
+                <div class="table-toolbar">
+                  <div class="search-pill">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="text" id="full-audit-search" placeholder="Lọc theo action, email, cmdId..." />
+                  </div>
+                  <select id="full-audit-filter" class="filter-select">
+                    <option value="ALL">Tất cả trạng thái</option>
+                    <option value="OK">Thành công (ACK OK)</option>
+                    <option value="FAIL">Bị từ chối (FAIL)</option>
+                  </select>
+                  <button class="btn-primary" id="btn-export-csv-full">Xuất báo cáo CSV</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Cmd ID</th>
+                      <th>Người thực hiện</th>
+                      <th>Action</th>
+                      <th>Target / Val</th>
+                      <th>ACK</th>
+                      <th>Lý do</th>
+                      <th>Độ trễ</th>
+                      <th>Thời gian</th>
+                    </tr>
+                  </thead>
+                  <tbody id="full-audit-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="card" style="margin-top: 16px;">
+              <div class="card-head">
+                <div class="card-title">Nhật ký chuyển trạng thái FSM (Failover / Recovery / Emergency)</div>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Thời gian</th>
+                      <th>Từ trạng thái</th>
+                      <th>Sang trạng thái</th>
+                      <th>Nguyên nhân</th>
+                      <th>Mega 1 HP</th>
+                      <th>Mega 2 HP</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fsm-events-tbody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </main>
+      </div>
+
+      <!-- RIGHT FLOATING COLUMN (Detached Spatial Cards in Dark Mode, Matching Cove Revenue Target + Signatures!) -->
+      <aside class="right-floating-col">
+        <!-- Card 1: Semi-Circular Segmented Health Score Gauge -->
+        <section class="card gauge-card">
+          <div class="card-head">
+            <div class="card-title">System Health Score</div>
+            <span class="chip-pill tabular" id="gauge-uptime">Live 1s</span>
+          </div>
+
+          <div class="gauge-wrap" id="health-gauge-container"></div>
+
+          <div class="gauge-legend">
+            <div class="gl-row"><span class="gl-dot c1"></span><span>Mega 1 Health</span><strong class="tabular" id="gl-m1">97%</strong></div>
+            <div class="gl-row"><span class="gl-dot c2"></span><span>Mega 2 Health</span><strong class="tabular" id="gl-m2">100%</strong></div>
+            <div class="gl-row"><span class="gl-dot c3"></span><span>Soil Balance</span><strong class="tabular" id="gl-soil">OK</strong></div>
+            <div class="gl-row"><span class="gl-dot c4"></span><span>Dual-Zone Sync</span><strong class="tabular" id="gl-diff">Δ0.4°C</strong></div>
+            <div class="gl-row"><span class="gl-dot c5"></span><span>Wi-Fi TMH RSSI</span><strong class="tabular" id="gl-rssi">-54 dBm</strong></div>
+          </div>
+
+          <button class="btn-spatial-blue full-width" id="btn-gauge-action">M1 AUTO • Đồng bộ chuẩn</button>
+        </section>
+
+        <!-- Card 2: Live Nodes & Quick Alerts Stack (Matches Cove Signatures card) -->
+        <section class="card stack-card">
+          <div class="card-head">
+            <div class="card-title">Trạng thái 3 Chip &amp; Cảnh báo</div>
+            <span class="chip-pill" id="stack-status-count">3 online</span>
+          </div>
+
+          <div class="stack-list">
+            <div class="stack-item">
+              <div class="si-head">
+                <div class="si-icon ok">M1</div>
+                <div class="si-text">
+                  <div class="si-title">Arduino Mega 2560 #1</div>
+                  <div class="si-sub tabular" id="si-m1-sub">PRI • RTT 8ms • CRC 0</div>
+                </div>
+                <button class="si-action" data-action="SET_M1">Auto</button>
+              </div>
+              <div class="si-bar"><div class="si-fill ok" id="si-m1-bar" style="width:97%"></div></div>
+            </div>
+
+            <div class="stack-item">
+              <div class="si-head">
+                <div class="si-icon info">M2</div>
+                <div class="si-text">
+                  <div class="si-title">Arduino Mega 2560 #2</div>
+                  <div class="si-sub tabular" id="si-m2-sub">BKP • RTT 7ms • CRC 0</div>
+                </div>
+                <button class="si-action" data-action="SET_M2">Lock</button>
+              </div>
+              <div class="si-bar"><div class="si-fill info" id="si-m2-bar" style="width:100%"></div></div>
+            </div>
+
+            <div class="stack-item">
+              <div class="si-head">
+                <div class="si-icon purple">E32</div>
+                <div class="si-text">
+                  <div class="si-title">ESP32-S3 Master</div>
+                  <div class="si-sub tabular" id="si-esp-sub">TMH • MQTTS • HMAC OK</div>
+                </div>
+                <button class="si-action" data-tab-jump="hardware">Test</button>
+              </div>
+              <div class="si-bar"><div class="si-fill purple" style="width:94%"></div></div>
+            </div>
+
+            <div class="stack-item">
+              <div class="si-head">
+                <div class="si-icon danger">⚡</div>
+                <div class="si-text">
+                  <div class="si-title">Dừng khẩn cấp (Edge)</div>
+                  <div class="si-sub" id="si-emg-sub">Bơm: ON • Đèn: OFF</div>
+                </div>
+                <button class="si-action danger" id="si-emg-btn" data-action="STOP">STOP</button>
+              </div>
+              <div class="si-bar"><div class="si-fill danger" id="si-emg-bar" style="width:100%"></div></div>
+            </div>
+          </div>
+
+          <button class="stack-show-all" data-tab-jump="audit">Xem toàn bộ Nhật ký Audit &gt;</button>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <script src="/assets/charts.js"></script>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
