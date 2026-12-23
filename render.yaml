@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: ha-farm-os
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: HARDWARE_MODE
+        value: mqtt
+      - key: DEVICE_ID
+        value: esp32-01
+      - key: WIFI_SSID
+        value: TMH
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HMAC_SECRET
+        sync: false
+      - key: MQTT_HOST
+        sync: false
+      - key: MQTT_PORT
+        value: "8883"
+      - key: MQTT_USE_TLS
+        value: "1"
+      - key: MQTT_USERNAME
+        sync: false
+      - key: MQTT_PASSWORD
+        sync: false

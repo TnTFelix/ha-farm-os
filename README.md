@@ -2,8 +2,6 @@
 
 Web App điều khiển & giám sát hệ thống dự phòng 3 chip **ESP32-S3 Master + 2× Arduino Mega 2560 (Kalman 1D + Hot Standby)** với 2 chế độ giao diện chuyển đổi tức thì (**Dark Glass Spatial** & **Light Bento**).
 
-> **Live Demo (Interactive 3-Chip Simulation):** https://tntfelix.github.io/ha-farm-os/
-
 ## 1. Kết nối trực tiếp với mạch ESP32-S3 thật
 
 Backend hỗ trợ sẵn **3 chế độ** cấu hình qua file `.env` (copy từ `.env.example`):
@@ -43,3 +41,16 @@ python tests/verify_backend.py
 
 ## 5. Cơ sở dữ liệu Production (PostgreSQL + TimescaleDB)
 Xem file `db/schema_timescaledb.sql` để khởi tạo 5 bảng chuẩn (`users`, `devices`, `telemetry_readings`, `fsm_events`, `command_audit`) trên TimescaleDB.
+
+## 6. Deploy Backend thật (Render / Railway / Docker)
+Repo đã có sẵn `Dockerfile` và `render.yaml` để chạy trực tiếp `backend/server.py` (không dùng giả lập client-side):
+
+- **Render:** Đăng nhập [render.com](https://render.com) → **New → Blueprint** (hoặc **Web Service**) → chọn repo `TnTFelix/ha-farm-os`.
+- **Railway:** Đăng nhập [railway.com](https://railway.com) → **New Project → Deploy from GitHub Repo** → chọn `TnTFelix/ha-farm-os` (Railway tự build từ `Dockerfile`).
+
+Các biến môi trường cần điền để nối mạch **ESP32-S3 thật** qua Internet (dùng MQTT Broker TLS miễn phí như HiveMQ Cloud / EMQX Serverless):
+- `HARDWARE_MODE=mqtt`
+- `MQTT_HOST`, `MQTT_PORT=8883`, `MQTT_USE_TLS=1`, `MQTT_USERNAME`, `MQTT_PASSWORD`
+- `HMAC_SECRET` *(trùng khớp với firmware ESP32-S3)*
+- `JWT_SECRET` *(chuỗi ngẫu nhiên bảo mật; Render tự sinh qua `render.yaml`)*
+- *(Nếu muốn test khi chưa cắm Broker, tạm đặt `HARDWARE_MODE=sim` trên server.)*
