@@ -2,6 +2,8 @@
 
 Web App điều khiển & giám sát hệ thống dự phòng 3 chip **ESP32-S3 Master + 2× Arduino Mega 2560 (Kalman 1D + Hot Standby)** với 2 chế độ giao diện chuyển đổi tức thì (**Dark Glass Spatial** & **Light Bento**).
 
+> **Live Demo (Interactive 3-Chip Simulation):** https://tntfelix.github.io/ha-farm-os/
+
 ## 1. Kết nối trực tiếp với mạch ESP32-S3 thật
 
 Backend hỗ trợ sẵn **3 chế độ** cấu hình qua file `.env` (copy từ `.env.example`):
